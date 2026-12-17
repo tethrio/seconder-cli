@@ -12,8 +12,18 @@ from .sanitize import for_terminal
 def parser():
     p = argparse.ArgumentParser(prog="seconder", description="One task, independent second opinions.")
     p.add_argument("--version", action="version", version=__version__)
-    actions = p.add_subparsers(dest="action", required=True)
+    actions = p.add_subparsers(dest="action")
+    p.add_argument("-c", "--continue", dest="latest", action="store_true", help="open the last session")
+    sessions = actions.add_parser("sessions", help="list saved interactive sessions offline")
+    sessions.add_argument("--search", default="", help="filter titles and session IDs")
+    sessions.add_argument("--json", action="store_true")
+    resume = actions.add_parser("resume", help="open a saved session or choose from recent sessions")
+    which = resume.add_mutually_exclusive_group()
+    which.add_argument("id", nargs="?", help="session ID or unique prefix")
+    which.add_argument("--last", action="store_true", help="use the most recently updated session")
+    resume.add_argument("--show", action="store_true", help="print the transcript and exit")
     actions.add_parser("status", help="check Codex sign-in without showing account details")
+    actions.add_parser("usage", help="check Codex plan windows without sending a task")
     login = actions.add_parser("login", help="open the provider's own sign-in")
     login.add_argument("provider", choices=providers.NATIVE)
     ask = actions.add_parser("ask", help="ask one agent and have the others check its answer")
@@ -155,11 +165,19 @@ def execute(args, cancelled):
 def main(argv=None):
     args = parser().parse_args(argv)
     cancelled = []
-    if args.action != "login":
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            signal.signal(sig, lambda number, frame: cancelled.append(number))
     try:
+        if args.latest and args.action:
+            raise panel.Halt("Use seconder --continue alone")
+        if args.action in (None, "sessions", "resume", "usage"):
+            from . import terminal
+            return terminal.open_app(args)
+        if args.action != "login":
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                signal.signal(sig, lambda number, frame: cancelled.append(number))
         code = execute(args, cancelled)
+    except (KeyboardInterrupt, EOFError):
+        print()
+        return 130
     except (panel.Halt, OSError, UnicodeError) as exc:
         print(for_terminal(str(exc)), file=sys.stderr)
         code = 2

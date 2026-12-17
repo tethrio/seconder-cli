@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Small, bounded requests through the user's own provider clients."""
+import base64
 import os
 import shutil
 import subprocess
@@ -14,6 +15,10 @@ from .panel import Halt, check_size, load, packed, schema
 NATIVE = ("codex",)
 STATUS = {"codex": ["login", "status"]}
 LOGIN = {"codex": ["login"]}
+
+
+class UsageLimit(Halt):
+    """A provider explicitly stopped the request at a plan limit."""
 
 
 def environment():
@@ -95,11 +100,15 @@ def local_models(data):
 
 
 class Clients:
-    def __init__(self, timeout, cancelled):
+    def __init__(self, timeout, cancelled, effort="low"):
         self.end = time.monotonic() + timeout
         self.cancelled = cancelled
         self.pins = {}
         self.paths = {}
+        if effort not in ("low", "medium", "high", "xhigh"):
+            raise Halt("Choose a supported Codex effort level")
+        self.effort = effort
+        self.images = ()
 
     def remaining(self):
         if self.cancelled:
@@ -114,6 +123,10 @@ class Clients:
             if spec is not None:
                 path = Path(d) / "schema.json"
                 path.write_text(packed(spec))
+                for filename, data in self.images:
+                    image = Path(d) / filename
+                    image.write_bytes(data)
+                    cmd = [*cmd, "--image", str(image)]
                 cmd = [*cmd, "--output-schema", str(path), "-"]
             left = self.remaining()
             caps = runner.Limits(min(15, left) if quick else left, 1048576, 2097152, 32768)
@@ -125,7 +138,7 @@ class Clients:
                 message = (b" ".join(result.lines) + result.stderr).lower()
                 if any(s in message for s in (b"weekly limit", b"usage limit", b"rate limit",
                                               b"rate_limit", b"usage_limit")):
-                    raise Halt(f"{name} reached a usage limit. Check the provider for the reset time.")
+                    raise UsageLimit(f"{name} reached a usage limit. Check the provider for the reset time.")
             reason = result.reason if result.reason != runner.EXIT else f"exit {result.exit_status}"
             raise Halt(f"{name} failed ({reason}). Check the official client and plan limits.")
         return result
@@ -164,11 +177,14 @@ class Clients:
         for key, field in spec["properties"].items():
             if key != "verdict":
                 field["description"] = "Use one short sentence. No formatting."
+        message = {"role": "user", "content": prompt.decode()}
+        if self.images:
+            message["images"] = [base64.b64encode(data).decode() for _, data in self.images]
         data = self.ollama({"model": model, "stream": False, "keep_alive": 0, "think": False,
                             "format": spec,
                             "messages": [{"role": "system", "content": "One short sentence per field. "
                                           "Use fewer than 240 characters per field. No formatting."},
-                                         {"role": "user", "content": prompt.decode()}],
+                                         message],
                             "options": {"temperature": 0, "num_predict": 1024, "num_ctx": 8192}})
         check()
         msg = data.get("message") if isinstance(data, dict) else None
@@ -189,7 +205,7 @@ class Clients:
         if kind == "codex":
             cmd = [self.paths[kind], "exec", "--json", "--ephemeral", "--skip-git-repo-check",
                    "--ignore-user-config", "--sandbox", "read-only", "--disable", "shell_tool",
-                   "-c", 'web_search="disabled"', "-c", 'model_reasoning_effort="low"', *options]
+                   "-c", 'web_search="disabled"', "-c", f'model_reasoning_effort="{self.effort}"', *options]
             result = self.invoke(kind, cmd, prompt, spec=schema(first))
             return codex_reply(result.lines)
         raise Halt("Manual participants require a file handoff")

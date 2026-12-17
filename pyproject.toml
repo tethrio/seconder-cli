@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tethrio-seconder"
-version = "0.1.0a3"
+version = "0.1.0a4"
 description = "Get a second opinion on one task from two or more AI agents"
 authors = [{name = "Tethrio Technologies"}]
 readme = "README.md"

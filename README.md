@@ -2,11 +2,14 @@
 
 Give one task to two or more AI agents. The first writes an answer. Each reviewer sees that answer and the same evidence, then gives a verdict and a concrete check. You see where they disagree.
 
-This Linux CLI is an early release. It can call Codex and installed Ollama models. You can also bring one reply from Claude or another reviewer by hand. It prints advice and leaves decisions to you. It has no command to apply patches or run model suggestions.
+This Linux terminal app is an early release. It can call Codex and installed Ollama models. For other providers, you bring the replies back by hand. Seconder shows suggestions and local Git changes. It cannot edit your project or run model suggestions.
 
 ```mermaid
 flowchart LR
-    Q[Task and selected files] --> A[First answer]
+    S[New session] --> P[Select providers in order]
+    P --> L[Sign in and choose models]
+    L --> Q[Confirm question and images]
+    Q --> A[First answer]
     A --> B[Reviewer 1]
     A --> C[Reviewer 2]
     B --> D{All agree?}
@@ -26,7 +29,51 @@ cd seconder-cli
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install .
+seconder
 ```
+
+## Start in the terminal
+
+On the first run, choose providers in the order you want them to work. Press Enter for Codex and Claude, type `1 2 3` to add Gemini, or choose `5 5` for two different installed Ollama models. When you have saved sessions, press `N` to start another.
+
+| Provider | Sign-in and model selection | How the answer gets back |
+|---|---|---|
+| Codex | Use the official CLI and your ChatGPT account. The default uses the client's model and low effort. The bundled list can include models outside your plan. | Automatic |
+| Claude, Gemini, Grok | Open the provider's website or your own client. Select the model and effort there. The labels in Seconder are reminders. | Copy the request with `C`. Paste it into the provider, attach any listed images and get the JSON reply. Press `R`, read the request, press `Q` and enter a reply file path or one line of JSON. |
+| Ollama | Pick an installed model by tag. Thinking is off. | Automatic, on your computer |
+
+Type a question and review who will receive it. Confirm with `Y` to save the session and begin. Each manual participant gets a separate request ID. Seconder checks the reply against that ID. It cannot verify the user's account or model choice in another app.
+
+### Come back to a session
+
+```sh
+seconder sessions
+seconder sessions --search timer
+seconder resume
+seconder resume --last
+seconder resume --last --show
+```
+
+You can also use `seconder -c` or `seconder resume ID`. Opening a saved session makes no provider requests. Press `R` to continue interrupted work. Seconder keeps completed replies. `F` starts a follow-up and lets you include the previous question and all its replies. Attach images again if needed.
+
+| Where | Keys | Action |
+|---|---|---|
+| Sessions | ↑ ↓, Enter, / | Select, open or search by title or ID |
+| Session | Ctrl+O, E, B | View the transcript, rename or go back |
+| Session | U | View usage and update manual readings |
+| Sessions or session | D | Inspect staged and unstaged changes in the current Git project. The viewer keeps the diff local. |
+| Transcript or diff | PgUp, PgDn, g, G | Scroll a page or jump to the start or end |
+| Transcript or diff | /, N, Q | Find text, jump to the next match or return |
+| Transcript or diff | Drag with the mouse | Copy selected text. The footer shows the character count. |
+| Question | Ctrl+V, Ctrl+R | Paste a PNG or JPEG from the clipboard or remove the last attachment |
+
+Use a terminal with mouse reporting and install `wl-clipboard` on Wayland or `xclip` on X11. Shortcuts depend on what your terminal passes through. You can attach up to four images, 5 MiB each. Choose models that support images. The prompt byte budget excludes image data. Check screenshots for private information before sending.
+
+### Usage and privacy
+
+`seconder usage` checks the Codex plan through its official client. In a session, `U` refreshes Codex and lets you record a provider's percentage used and optional local reset time. Manual readings apply to that session. Unknown means the app has no current reading. It warns at 80% and pauses at 100%. Check the provider before continuing. The app never switches accounts or buys credits.
+
+Interactive sessions save transcripts and attachments in `$XDG_STATE_HOME/seconder/sessions`, normally `~/.local/state/seconder/sessions`. The files are private to your OS account and unencrypted. Close the app before deleting a session directory by ID. One-off `ask` commands stay outside the session list. Use `--save` for a separate report.
 
 ## Try a question
 

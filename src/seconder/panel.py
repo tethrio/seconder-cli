@@ -60,13 +60,13 @@ def task_input(task, filenames, limit):
     return {"task": task, "files": files}
 
 
-def agents(chosen, extra):
+def agents(chosen, extra, *, interactive=False):
     names = chosen + ([extra] if extra else [])
     if len(chosen) < 2 or len(names) > 6:
         raise Halt("Use two to six agents, including any optional reviewer")
     if len(set(x.casefold() for x in names)) != len(names):
         raise Halt("Select distinct agents")
-    if sum(n.startswith("manual:") for n in names) > 1:
+    if not interactive and sum(n.startswith("manual:") for n in names) > 1:
         raise Halt("Select only one manual participant per run")
     for name in names:
         if name.partition(":")[0] == "claude":
@@ -230,9 +230,10 @@ def check_size(names, raw):
         raise Halt("Reduce the Ollama input to 6000 bytes including instructions")
 
 
-def plan(data, chosen, extra, budget, draft=None, required=(), *, compact=False, resumed=0):
-    names = agents(chosen, extra)
-    if (compact or resumed) and any(name.startswith("manual:") for name in names):
+def plan(data, chosen, extra, budget, draft=None, required=(), *, compact=False, resumed=0,
+         interactive=False):
+    names = agents(chosen, extra, interactive=interactive)
+    if (compact or (resumed and not interactive)) and any(name.startswith("manual:") for name in names):
         raise Halt("Use standard prompts and --reply for a manual handoff")
     if resumed and extra:
         raise Halt("Use --resume with a fixed list of agents")
@@ -254,7 +255,7 @@ def plan(data, chosen, extra, budget, draft=None, required=(), *, compact=False,
             "compact": compact, "resumed": resumed, "reused_draft": bool(draft)}
 
 
-def work(report, data, send, draft=None, exchange=None, saved=()):
+def work(report, data, send, draft=None, exchange=None, saved=(), checkpoint=None):
     votes = []
     report["state"] = "incomplete"
     compact = report["compact"]
@@ -308,6 +309,8 @@ def work(report, data, send, draft=None, exchange=None, saved=()):
             draft = obj
         else:
             votes.append(obj["verdict"])
+        if checkpoint:
+            checkpoint(report)
     if not votes:
         raise Halt("A second opinion is required")
     report["state"] = "agreement" if all(v == "agree" for v in votes) else "needs_review"
