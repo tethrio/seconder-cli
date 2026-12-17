@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from . import runner
-from .panel import Halt, load, packed, schema
+from .panel import Halt, check_size, load, packed, schema
 
 NATIVE = ("codex",)
 STATUS = {"codex": ["login", "status"]}
@@ -183,8 +183,7 @@ class Clients:
         if (kind == "ollama" and model not in self.pins) or (kind in NATIVE and kind not in self.paths):
             self.prepare([agent])
         if kind == "ollama":
-            if len(prompt) > 6000:
-                raise Halt("Reduce the Ollama input to 6000 bytes including instructions")
+            check_size([agent], prompt)
             return self.local(model, prompt, first)
         options = ["--model", model] if model else []
         if kind == "codex":

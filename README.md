@@ -79,13 +79,37 @@ seconder ask "$question" --reuse first.json --agent codex \
   --agent ollama:qwen2.5-coder:1.5b --agent ollama:qwen2.5-coder:3b
 ```
 
+### Finish an interrupted review
+
+Save the first run. If the last reviewer hits a limit, repeat the command with `--resume` once that reviewer is available again.
+
+```sh
+seconder ask "$question" --agent codex --agent ollama:qwen2.5-coder:1.5b \
+  --agent ollama:qwen2.5-coder:3b --save run.json
+
+seconder ask "$question" --agent codex --agent ollama:qwen2.5-coder:1.5b \
+  --agent ollama:qwen2.5-coder:3b --resume run.json --save continued.json
+```
+
+If the first two replies passed validation, only the third agent gets a request. If all three finished, Seconder shows the saved result offline. Add `--plan` to preview the remaining work. Each saved objection still counts.
+
+Use your own reports from version 0.1.0a3 or later. Keep the question, files, agent order, required terms and prompt mode the same. You can append reviewers. A checksum catches accidental changes. Anyone who can edit the report can also replace the checksum.
+
+Use `--resume` with a fixed list of automatic agents. For a manual handoff, use `--reply`. To ask for fresh reviews of a saved draft, use `--reuse`.
+
+### Send less text
+
+Try `--compact` with automatic agents. It shortens the instructions and lists identical file contents once when that saves space. Each copy keeps its filename and points to the original in `same_content_as`. The input size limit still applies to the files you select.
+
+Shorter prompts can change the answers. In a small arithmetic test, a local reviewer accepted all four deliberately wrong answers with both standard and compact prompts. Keep independent checks for results that matter.
+
 ## Control the work
 
 - Repeat `--agent` for two to six agents. Each reviewer receives the same draft without the other critiques. Different labels can still refer to related models.
 - Add `--if-disputed ollama:qwen2.5-coder:3b` to a two-agent run to request a third opinion only after a reviewer disagrees or is unsure. An extra vote never erases an objection.
 - Use `--task-file` instead of a positional question to keep it out of shell history. Each `--file` adds a whole text file to every request. Include only material each provider may receive.
 - Repeat `--require TERM` for known requirements such as a function name. Seconder checks each whole term locally, with exact capitalization. Missing terms stop the run before review. Terms appear in saved reports.
-- Set `--budget-bytes` to cap the combined task prompts, including the draft sent to reviewers. The default is 48,000 bytes. Each Ollama prompt has a 6,000-byte limit. Seconder stops before exceeding a cap. Use `--timeout` to set the time limit in seconds.
+- Set `--budget-bytes` to cap the combined task prompts, including the draft sent to reviewers. The default is 48,000 bytes. Each Ollama prompt has a 6,000-byte limit. Seconder checks that all required reviews fit before sending the first one. Use `--timeout` to set the time limit in seconds.
 - Use `--json` for standard output or `--save FILE` for a new private report. Reports include model replies, which may repeat your input. Existing files stay untouched.
 
 Prompt bytes exclude provider instructions and schemas. The CLI prints each provider's token counts when available. Cache accounting differs between providers. Reuse and conditional reviews can avoid entire requests. Manual usage is unknown. Restored calls show historical counts. Seconder can use more tokens than calling the same clients directly.

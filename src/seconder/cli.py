@@ -29,7 +29,10 @@ def parser():
     ask.add_argument("--timeout", type=int, default=300, help="whole run in seconds")
     ask.add_argument("--plan", action="store_true", help="preview without contacting providers")
     ask.add_argument("--save", metavar="FILE", help="write a new private JSON report")
-    ask.add_argument("--reuse", metavar="FILE", help="reuse a matching draft from your own report")
+    ask.add_argument("--compact", action="store_true", help="shorten automatic prompts and share identical file text once")
+    previous = ask.add_mutually_exclusive_group()
+    previous.add_argument("--reuse", metavar="FILE", help="reuse a matching draft from your own report")
+    previous.add_argument("--resume", metavar="FILE", help="reuse completed automatic responses in order")
     ask.add_argument("--handoff", metavar="DIR", help="private directory for a manual participant")
     ask.add_argument("--reply", metavar="FILE", help="continue the same handoff with a JSON reply")
     ask.add_argument("--json", action="store_true", help="machine-readable output")
@@ -42,12 +45,14 @@ def display(report):
     print(f"Budget   {report['budget_bytes']} prompt bytes")
     if report["conditional"]:
         print("Only on disagreement or uncertainty   " + report["conditional"])
-    if report["reused_draft"]:
+    if report["resumed"]:
+        print(f"Reusing {report['resumed']} saved replies. Authorship is unverified.")
+    elif report["reused_draft"]:
         print("Imported the first answer from your file. Authorship is unverified.")
     if report["required"]:
         print("Required terms  " + json.dumps(report["required"]))
     if report["state"] == "plan":
-        print(f"Minimum  {report['min_bytes']} prompt bytes before adding the answer")
+        print(f"Minimum  {report['min_bytes']} prompt bytes for remaining requests")
         print("Plan only. No provider contacted.")
         return
     for call in report["calls"]:
@@ -55,8 +60,11 @@ def display(report):
         for k, v in call.get("reply", {}).items():
             if v:
                 print(f"{k.capitalize():12} {v}")
-        print("Tokens       " + (", ".join(f"{k} {v}" for k, v in call["usage"].items())
-                                    if call["usage"] else "unknown"))
+        if call.get("reused"):
+            print("Saved reply. No new request.")
+        else:
+            print("Tokens       " + (", ".join(f"{k} {v}" for k, v in call["usage"].items())
+                                        if call["usage"] else "unknown"))
     requests = sum(1 for c in report["calls"] if not (c.get("reused") or c.get("restored") or c.get("manual")))
     print(f"\n{report['state']}   {requests} new automatic requests, {report['submitted_bytes']} task prompt bytes")
     if report["state"] == "waiting_for_reply":
@@ -90,8 +98,15 @@ def execute(args, cancelled):
         raise panel.Halt("Use 1 to 3600 seconds and 1 to 1000000 prompt bytes")
     task = panel.read_file(args.task_file, args.budget_bytes) if args.task_file else args.task
     data = panel.task_input(task, args.file, args.budget_bytes)
-    draft = panel.reuse_draft(args.reuse, data, args.agent[0]) if args.reuse else None
-    report = panel.plan(data, args.agent, args.if_disputed, args.budget_bytes, draft, args.require)
+    saved, pins = [], {}
+    draft = None
+    if args.resume:
+        saved, pins = panel.resume_calls(args.resume, data, args.agent, args.require, args.compact)
+        draft = saved[0]["reply"]
+    elif args.reuse:
+        draft = panel.reuse_draft(args.reuse, data, args.agent[0], args.compact)
+    report = panel.plan(data, args.agent, args.if_disputed, args.budget_bytes, draft, args.require,
+                        compact=args.compact, resumed=len(saved))
     manual = any(name.startswith("manual:") for name in report["agents"])
     if (args.reply and not args.handoff) or (args.handoff and not manual):
         raise panel.Halt("Use --handoff with a manual participant and --reply only to continue")
@@ -105,16 +120,20 @@ def execute(args, cancelled):
         if args.save:
             fd = os.open(args.save, os.O_EXCL | os.O_CREAT | os.O_WRONLY, 0o600)
             output = os.fdopen(fd, "w")
+        clients = providers.Clients(args.timeout, cancelled)
+        clients.pins.update(pins)
         try:
-            clients = providers.Clients(args.timeout, cancelled)
             if not draft and not args.reply and (not step or step.index):
                 clients.prepare(args.agent[:step.index] if step else args.agent)
-            panel.work(report, data, clients.send, draft, step)
+            panel.work(report, data, clients.send, draft, step, saved)
         except exchange.Pending:
             pass
         except (panel.Halt, OSError, UnicodeError, ValueError, RecursionError) as exc:
             report.update(state="incomplete", error=str(exc))
         finally:
+            if not manual and not args.if_disputed:
+                report["local_models"] = clients.pins
+                report["checkpoint_sha256"] = panel.fingerprint(report)
             if output:
                 with output:
                     json.dump(report, output, indent=2)

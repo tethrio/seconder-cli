@@ -182,3 +182,180 @@ class Panel(unittest.TestCase):
     def test_no_raw_stale_answer_in_error(self):
         self.saved.write_text('{"schema":"untrusted"}')
         self.assertRaises(panel.Halt, panel.reuse_draft, self.saved, self.data, "codex")
+
+    def test_compact_keeps_names_and_distinct_text(self):
+        copies = {"a": "µ" * 200, "b": "µ" * 200, "c": "µ" * 199, "d": "a"}
+        data = self.data | {"files": copies}
+        for draft in (None, DRAFT):
+            raw = panel.packet(data, draft, compact=True)
+            self.assertLess(len(raw), len(panel.packet(data, draft)))
+            body = json.loads(raw.split(b"\n", 1)[1])
+            self.assertEqual(body["same_content_as"], {"b": "a"})
+            self.assertEqual(body["files"] | {"b": body["files"]["a"]}, copies)
+            self.assertEqual(body.get("draft"), draft)
+        tiny = self.data | {"files": {"a": "x", "b": "x"}}
+        self.assertEqual(panel.compact_input(tiny), tiny)
+        self.assertNotIn(b'"files"', panel.packet(self.data, compact=True))
+
+    def test_compact_cannot_weaken_verdict_validation_or_switch_prompt_on_reuse(self):
+        def contradict(agent, prompt, first):
+            if first:
+                return example(agent, prompt, first)
+            return panel.packed(VOTE | {"correction": "Wrong."}), USAGE
+
+        code, _, _, _ = self.exercise("--compact", "--save", str(self.saved), send=contradict)
+        self.assertEqual(code, 4)
+        code, _, prepare, submit = self.exercise("--reuse", str(self.saved))
+        self.assertEqual(code, 2)
+        prepare.assert_not_called()
+        submit.assert_not_called()
+        code, _, _, submit = self.exercise("--compact", "--reuse", str(self.saved))
+        self.assertEqual((code, submit.call_count), (0, 1))
+        self.assertEqual(self.exercise("--agent", "manual:claude", "--plan", "--compact")[0], 2)
+
+    def test_stop_before_partial_set_of_mandatory_reviews(self):
+        floor = panel.plan(self.data, NAMES + [THIRD], None, 48000)["min_bytes"]
+        growth = len(panel.packet(self.data, DRAFT)) - len(panel.packet(self.data, {"answer": "", "check": ""}))
+        code, text, _, submit = self.exercise("--agent", THIRD, "--budget-bytes", str(floor + growth), "--json")
+        self.assertEqual((code, submit.call_count), (4, 1))
+        self.assertEqual(len(json.loads(text)["calls"]), 1)
+        code, _, _, submit = self.exercise("--agent", THIRD, "--budget-bytes", str(floor + growth * 2))
+        self.assertEqual((code, submit.call_count), (0, 3))
+
+    def test_local_review_size_limit_prevents_unusable_cloud_request(self):
+        path = self.folder / "large"
+        path.write_text("x" * 5900)
+        code, _, prepare, submit = self.exercise("--file", str(path))
+        self.assertEqual(code, 2)
+        prepare.assert_not_called()
+        submit.assert_not_called()
+
+    def test_resume_after_failure_retains_dissent_and_retries_only_missing_review(self):
+        for verdict in ("revise", "unsure"):
+            def interrupted(agent, prompt, first):
+                if first:
+                    return example(agent, prompt, first)
+                if agent == THIRD:
+                    raise panel.Halt("limit")
+                return panel.packed(VOTE | {"verdict": verdict, "reason": "private objection",
+                                            "correction": "Try one."}), USAGE
+
+            path = self.folder / verdict
+            args = ["--agent", THIRD, "--compact", "--require", "Zero", "--json"]
+            self.assertEqual(self.exercise(*args, "--save", str(path), send=interrupted)[0], 4)
+            args += ["--resume", str(path)]
+            _, plan, _, submit = self.exercise(*args, "--plan")
+            self.assertNotIn("private objection", plan)
+            submit.assert_not_called()
+            code, text, _, submit = self.exercise(*args)
+            report = json.loads(text)
+            self.assertEqual((code, report["state"], report["resumed"]), (5, "needs_review", 2))
+            self.assertEqual(submit.call_count, 1)
+            self.assertEqual(submit.call_args.args[0], THIRD)
+            self.assertNotIn(b"private objection", submit.call_args.args[1])
+            self.assertEqual(report["calls"][1]["reply"]["verdict"], verdict)
+            self.assertEqual(json.loads(plan)["min_bytes"], len(submit.call_args.args[1]))
+            self.assertEqual(report["submitted_bytes"], report["min_bytes"])
+
+    def test_resume_complete_then_extend(self):
+        self.exercise("--save", str(self.saved))
+        args = ["--resume", str(self.saved), "--json"]
+        second = self.folder / "again"
+        code, text, prepare, submit = self.exercise(*args, "--save", str(second))
+        prepare.assert_not_called()
+        submit.assert_not_called()
+        result = json.loads(text)
+        self.assertEqual((code, result["min_bytes"], result["prepared_bytes"], result["submitted_bytes"]),
+                         (0, 0, 0, 0))
+        for call in result["calls"]:
+            self.assertTrue(call["reused"])
+            self.assertIsNone(call["usage"])
+        code, _, _, submit = self.exercise("--resume", str(second), "--agent", THIRD)
+        self.assertEqual((code, submit.call_count), (0, 1))
+        self.assertEqual(submit.call_args.args[0], THIRD)
+
+    def test_resume_rejects_stale_inputs_settings_and_changed_replies(self):
+        path = self.folder / "case.c"
+        path.write_text("first")
+        self.exercise("--file", str(path), "--save", str(self.saved))
+        old = json.loads(self.saved.read_text())
+        args = ["--resume", str(self.saved), "--file", str(path)]
+
+        def refused(*extra):
+            code, _, prepare, submit = self.exercise(*args, *extra)
+            self.assertEqual(code, 2)
+            prepare.assert_not_called()
+            submit.assert_not_called()
+
+        for extra in (["--compact"], ["--require", "Zero"], ["--if-disputed", THIRD],
+                      ["--agent", "manual:claude"]):
+            refused(*extra)
+        path.write_text("changed")
+        refused()
+        path.write_text("first")
+        for key, value in (("agents", NAMES[::-1]), ("calls", old["calls"][:1]), ("calls", None),
+                           ("local_models", None)):
+            changed = old | {key: value}
+            changed.pop("checkpoint_sha256")
+            changed["checkpoint_sha256"] = panel.fingerprint(changed)
+            self.saved.write_text(json.dumps(changed))
+            refused()
+        old["calls"][1]["reply"]["reason"] = "edited"
+        self.saved.write_text(json.dumps(old))
+        refused()
+        old["calls"][0]["reply"]["answer"] = "changed draft"
+        old.pop("checkpoint_sha256")
+        old["checkpoint_sha256"] = panel.fingerprint(old)
+        self.saved.write_text(json.dumps(old))
+        refused()
+
+    def test_resume_does_not_remove_reviewers_or_change_conditional_policy(self):
+        self.exercise("--agent", THIRD, "--save", str(self.saved))
+        self.assertEqual(self.exercise("--resume", str(self.saved))[0], 2)
+        conditional = self.folder / "extra"
+        self.exercise("--if-disputed", THIRD, "--save", str(conditional))
+        self.assertEqual(self.exercise("--resume", str(conditional), "--agent", THIRD)[0], 2)
+
+    def test_resume_missing_requirements_remains_offline(self):
+        self.exercise("--require", "126", "--save", str(self.saved))
+        code, text, _, submit = self.exercise("--require", "126", "--resume", str(self.saved), "--json")
+        self.assertEqual((code, json.loads(text)["missing"]), (5, ["126"]))
+        submit.assert_not_called()
+
+    def test_resume_detects_changed_copy_and_rejects_edited_answer_on_reuse(self):
+        a, b = self.folder / "a", self.folder / "b"
+        a.write_text("example" * 40)
+        b.write_text(a.read_text())
+        opts = ["--file", str(a), "--file", str(b), "--compact"]
+        self.exercise(*opts, "--save", str(self.saved))
+        b.write_text(a.read_text() + ".")
+        code, _, _, submit = self.exercise(*opts, "--resume", str(self.saved))
+        self.assertEqual((code, submit.call_count), (2, 0))
+        b.write_text(a.read_text())
+        report = json.loads(self.saved.read_text())
+        report["calls"][0]["reply"]["answer"] = "One."
+        self.saved.write_text(json.dumps(report))
+        code, _, _, submit = self.exercise(*opts, "--reuse", str(self.saved))
+        self.assertEqual((code, submit.call_count), (2, 0))
+
+    def test_resume_does_not_reuse_a_failed_review(self):
+        def fail(agent, prompt, first):
+            return example(agent, prompt, first) if first else ("{}", USAGE)
+
+        self.exercise("--save", str(self.saved), send=fail)
+        code, _, _, submit = self.exercise("--resume", str(self.saved))
+        self.assertEqual((code, submit.call_count), (0, 1))
+        self.assertEqual(submit.call_args.args[0], NAMES[1])
+
+    def test_resume_keeps_completed_local_model_identity(self):
+        def prepare(clients, names):
+            clients.pins["test:2b"] = "a" * 64
+
+        with patch.object(providers.Clients, "prepare", prepare), \
+                patch.object(providers.Clients, "send", side_effect=example), \
+                contextlib.redirect_stdout(io.StringIO()):
+            args = ["ask", TASK, "--agent", NAMES[0], "--agent", NAMES[1]]
+            self.assertEqual(cli.main(args + ["--save", str(self.saved)]), 0)
+        calls, pins = panel.resume_calls(self.saved, self.data, NAMES + [THIRD], [], False)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(pins, {"test:2b": "a" * 64})
