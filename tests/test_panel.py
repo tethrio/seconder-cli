@@ -10,7 +10,7 @@ from unittest.mock import patch
 from seconder import cli, panel, providers
 
 TASK = "Which input is out of range?"
-NAMES = ["codex", "claude"]
+NAMES = ["codex", "ollama:test:2b"]
 THIRD = "ollama:example:1b"
 DRAFT = {"answer": "Zero.", "check": "Pass zero to the function."}
 VOTE = {"verdict": "agree", "reason": "The minimum is one.", "check": "Compare 0 and 1.",
@@ -35,7 +35,7 @@ class Panel(unittest.TestCase):
                 patch.object(providers.Clients, "send", side_effect=send) as submit, \
                 contextlib.redirect_stdout(io.StringIO()) as out, \
                 contextlib.redirect_stderr(io.StringIO()):
-            code = cli.main(["ask", TASK, "--agent", "codex", "--agent", "claude", *args])
+            code = cli.main(["ask", TASK, "--agent", "codex", "--agent", "ollama:test:2b", *args])
         return code, out.getvalue(), prepare, submit
 
     def test_plan_makes_no_call_and_no_save(self):
@@ -47,8 +47,8 @@ class Panel(unittest.TestCase):
         self.assertFalse(self.saved.exists())
 
     def test_distinct_agents_and_limits(self):
-        for names in [["codex"], ["codex", "codex"], ["claude", "a/b"],
-                      ["claude", "ollama:missing-tag"], ["claude", "codex:-flag"],
+        for names in [["codex"], ["codex", "codex"], ["ollama:test:2b", "a/b"],
+                      ["ollama:test:2b", "ollama:missing-tag"], ["ollama:test:2b", "codex:-flag"],
                       [f"codex:m{i}" for i in range(7)]]:
             with self.subTest(names), self.assertRaises(panel.Halt):
                 panel.agents(names, None)
@@ -65,7 +65,7 @@ class Panel(unittest.TestCase):
 
         def send(agent, prompt, first):
             seen.append(prompt)
-            if agent == "claude":
+            if agent == "ollama:test:2b":
                 return panel.packed(VOTE | {"verdict": "revise", "reason": "reviewer-only marker",
                                              "correction": "Check the upper limit too."}), USAGE
             return example(agent, prompt, first)
@@ -128,7 +128,7 @@ class Panel(unittest.TestCase):
         file.write_text("a")
         self.exercise("--save", str(self.saved), "--file", str(file))
         data = panel.task_input(TASK, [file], 8000)
-        for changed, agent in [(data | {"task": "different"}, "codex"), (data, "claude")]:
+        for changed, agent in [(data | {"task": "different"}, "codex"), (data, "ollama:test:2b")]:
             with self.assertRaises(panel.Halt):
                 panel.reuse_draft(self.saved, changed, agent)
         file.write_text("b")

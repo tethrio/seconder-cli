@@ -2,7 +2,7 @@
 
 Give one task to two or more AI agents. The first writes an answer. Each reviewer sees that answer and the same evidence, then gives a verdict and a concrete check. You see where they disagree.
 
-This Linux CLI is an early release. It works with Codex, Claude Code and installed Ollama models. It prints advice and leaves decisions to you. It has no command to apply patches or run model suggestions.
+This Linux CLI is an early release. It can call Codex and installed Ollama models. You can also bring one reply from Claude or another reviewer by hand. It prints advice and leaves decisions to you. It has no command to apply patches or run model suggestions.
 
 ```mermaid
 flowchart LR
@@ -34,23 +34,33 @@ Run this preview before signing in. It makes no provider requests.
 
 ```sh
 question="A Modbus function accepts counts 1 through 125 inclusive. Which four boundary inputs should its unit test cover, and what should happen for each?"
-seconder ask "$question" --agent codex --agent claude --plan
+seconder ask "$question" --agent codex --agent manual:claude --plan
 ```
 
 The function should reject 0 and 126, and accept 1 and 125. In one test, two small models agreed on an answer that included 124 and missed 126. Add `--require 126` to catch that omission before calling a reviewer. A matching number alone cannot prove the answer is correct.
 
-### Use two accounts
+### Ask Codex and get a manual second opinion
 
-Install the official [Codex CLI](https://developers.openai.com/codex/cli/) and [Claude Code](https://code.claude.com/docs/en/quickstart). Each person signs in through the provider's own client. Skip the login commands for clients you already use.
+Use the official [Codex CLI](https://developers.openai.com/codex/cli/) with your own ChatGPT account. Skip the login command if you already signed in. This example sends the task to Codex and pauses with exit code 6.
 
 ```sh
 seconder login codex
-seconder login claude
 seconder status
-seconder ask "$question" --agent codex --agent claude --save first.json
+seconder ask "$question" --agent codex --agent manual:claude --handoff review
 ```
 
-Seconder checks for plan sign-ins. It does not ask for your password or copy login tokens. Check your plan limits and billing settings before use. During release testing, Codex answered and Claude Code reached its weekly limit. A complete two-provider run still needs confirmation.
+Open `review/request.txt` and check what it contains. Share only that file with a reviewer you trust. If you choose Claude, open your own client and sign in there. Ask for the requested JSON, including the exact `request_id`, and save the reply as `reply.json` without Markdown fences. Keep `review/state.json` private.
+
+```sh
+seconder ask "$question" --agent codex --agent manual:claude --handoff review \
+  --reply reply.json --save first.json
+```
+
+This restores the first answer without calling Codex again. Keep the same task and agent order. Use a new handoff directory for each new task. A matching request ID helps catch a reply from a different task. It cannot prove who wrote it.
+
+You can put the manual participant first. In that case, resuming sends the imported answer to the automatic reviewers you selected. Review their billing and data policies before sharing a reply.
+
+**Upgrading from 0.1.0a1**. Replace `--agent claude` with `--agent manual:claude --handoff DIR`. Seconder no longer starts Claude Code or checks Claude sign-in. The label after `manual:` is for your records. It never selects a program.
 
 ### Use local models
 
@@ -72,24 +82,25 @@ seconder ask "$question" --reuse first.json --agent codex \
 ## Control the work
 
 - Repeat `--agent` for two to six agents. Each reviewer receives the same draft without the other critiques. Different labels can still refer to related models.
-- Add `--if-disputed ollama:qwen2.5-coder:3b` to a two-account run to request a third opinion only after a reviewer disagrees or is unsure. An extra vote never erases an objection.
+- Add `--if-disputed ollama:qwen2.5-coder:3b` to a two-agent run to request a third opinion only after a reviewer disagrees or is unsure. An extra vote never erases an objection.
 - Use `--task-file` instead of a positional question to keep it out of shell history. Each `--file` adds a whole text file to every request. Include only material each provider may receive.
 - Repeat `--require TERM` for known requirements such as a function name. Seconder checks each whole term locally, with exact capitalization. Missing terms stop the run before review. Terms appear in saved reports.
 - Set `--budget-bytes` to cap the combined task prompts, including the draft sent to reviewers. The default is 48,000 bytes. Each Ollama prompt has a 6,000-byte limit. Seconder stops before exceeding a cap. Use `--timeout` to set the time limit in seconds.
 - Use `--json` for standard output or `--save FILE` for a new private report. Reports include model replies, which may repeat your input. Existing files stay untouched.
 
-Prompt bytes exclude provider instructions and schemas. The CLI prints each provider's token counts when available. Cache accounting differs between providers. Reuse and conditional reviews can avoid entire requests. A team can still use more tokens than a single model.
+Prompt bytes exclude provider instructions and schemas. The CLI prints each provider's token counts when available. Cache accounting differs between providers. Reuse and conditional reviews can avoid entire requests. Manual usage is unknown. Restored calls show historical counts. Seconder can use more tokens than calling the same clients directly.
 
 ## Read the result
 
 | Outcome | Exit | Meaning |
 |---|---:|---|
 | `agreement` | 0 | All reviewers agreed. Run the proposed checks yourself. |
+| `waiting_for_reply` | 6 | Inspect the private request and resume with the matching JSON reply. |
 | `needs_review` | 5 | A term was missing or a reviewer objected or was unsure. |
 | `incomplete` | 4 | A request, validation or budget check stopped the run. Inspect any saved replies. |
 | Invalid input | 2 | Check the arguments and file paths. |
 
-Seconder launches trusted clients in temporary directories. It requests read-only Codex execution with the shell tool and web search disabled. Claude Code runs in safe mode with an empty tool list. Client software and managed settings can affect behavior. These settings do not provide operating system isolation. Use trusted inputs. Provider retention policies apply.
+Seconder launches trusted clients in temporary directories. It requests read-only Codex execution with the shell tool and web search disabled. Client software and managed settings can affect behavior. These settings do not provide operating system isolation. Use trusted inputs. Provider retention policies apply.
 
 ## Develop
 

@@ -66,10 +66,14 @@ def agents(chosen, extra):
         raise Halt("Use two to six agents, including any optional reviewer")
     if len(set(x.casefold() for x in names)) != len(names):
         raise Halt("Select distinct agents")
+    if sum(n.startswith("manual:") for n in names) > 1:
+        raise Halt("Select only one manual participant per run")
     for name in names:
-        if not re.fullmatch(r"(?:codex|claude)(?::[a-zA-Z0-9][\w.-]{0,79})?"
+        if name.partition(":")[0] == "claude":
+            raise Halt("Claude is user-operated. Use --agent manual:claude --handoff DIR")
+        if not re.fullmatch(r"codex(?::[a-zA-Z0-9][\w.-]{0,79})?|manual:[a-zA-Z0-9][\w.-]{0,79}"
                             r"|ollama:[a-zA-Z0-9][\w./-]{0,100}:[\w.-]{1,64}", name, re.ASCII):
-            raise Halt("Use codex, claude, provider:model or ollama:model:tag")
+            raise Halt("Use codex, codex:model, manual:label or ollama:model:tag")
     return names
 
 
@@ -156,10 +160,11 @@ def plan(data, chosen, extra, budget, draft=None, required=()):
             "conditional": extra, "task_sha256": digest(packed(data).encode()),
             "input_files": list(data["files"]), "min_bytes": minimum, "budget_bytes": budget,
             "required": list(required), "missing": [],
-            "submitted_bytes": 0, "calls": [], "skipped": [], "reused_draft": bool(draft)}
+            "submitted_bytes": 0, "prepared_bytes": 0, "calls": [], "skipped": [],
+            "reused_draft": bool(draft)}
 
 
-def work(report, data, send, draft=None):
+def work(report, data, send, draft=None, exchange=None):
     votes = []
     report["state"] = "incomplete"
     for i, agent in enumerate(report["agents"]):
@@ -179,13 +184,21 @@ def work(report, data, send, draft=None):
             report["skipped"].append(agent)
             break
         raw = packet(data, draft)
-        if report["submitted_bytes"] + len(raw) > report["budget_bytes"]:
+        if report["prepared_bytes"] + len(raw) > report["budget_bytes"]:
             raise Halt("Prompt byte budget reached before " + agent)
         call = {"agent": agent, "role": "answer" if draft is None else "critique",
                 "prompt_sha256": digest(raw), "prompt_bytes": len(raw), "usage": None}
         report["calls"].append(call)
-        report["submitted_bytes"] += len(raw)
-        text, usage = send(agent, raw, draft is None)
+        report["prepared_bytes"] += len(raw)
+        if agent.startswith("manual:"):
+            if exchange is None:
+                raise Halt("A manual participant needs a handoff directory")
+            text, usage = exchange.manual(report, raw)
+        elif exchange and exchange.resume and i < exchange.index:
+            text, usage = exchange.restore(i, call)
+        else:
+            report["submitted_bytes"] += len(raw)
+            text, usage = send(agent, raw, draft is None)
         call["usage"] = usage
         obj = parse_reply(text, draft is None)
         call["reply"] = obj

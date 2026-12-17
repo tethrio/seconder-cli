@@ -15,4 +15,4 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install .
       - run: python -m unittest discover -s tests -v
-      - run: seconder ask "Check the example" --agent codex --agent claude --plan
+      - run: seconder ask "Check the example" --agent codex --agent manual:claude --plan

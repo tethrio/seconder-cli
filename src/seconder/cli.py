@@ -5,7 +5,7 @@ import os
 import signal
 import sys
 
-from . import __version__, panel, providers
+from . import __version__, exchange, panel, providers
 from .sanitize import for_terminal
 
 
@@ -13,7 +13,7 @@ def parser():
     p = argparse.ArgumentParser(prog="seconder", description="One task, independent second opinions.")
     p.add_argument("--version", action="version", version=__version__)
     actions = p.add_subparsers(dest="action", required=True)
-    actions.add_parser("status", help="check provider sign-ins without showing account details")
+    actions.add_parser("status", help="check Codex sign-in without showing account details")
     login = actions.add_parser("login", help="open the provider's own sign-in")
     login.add_argument("provider", choices=providers.NATIVE)
     ask = actions.add_parser("ask", help="ask one agent and have the others check its answer")
@@ -30,6 +30,8 @@ def parser():
     ask.add_argument("--plan", action="store_true", help="preview without contacting providers")
     ask.add_argument("--save", metavar="FILE", help="write a new private JSON report")
     ask.add_argument("--reuse", metavar="FILE", help="reuse a matching draft from your own report")
+    ask.add_argument("--handoff", metavar="DIR", help="private directory for a manual participant")
+    ask.add_argument("--reply", metavar="FILE", help="continue the same handoff with a JSON reply")
     ask.add_argument("--json", action="store_true", help="machine-readable output")
     return p
 
@@ -55,8 +57,12 @@ def display(report):
                 print(f"{k.capitalize():12} {v}")
         print("Tokens       " + (", ".join(f"{k} {v}" for k, v in call["usage"].items())
                                     if call["usage"] else "unknown"))
-    requests = sum(1 for call in report["calls"] if not call.get("reused"))
-    print(f"\n{report['state']}   {requests} requests, {report['submitted_bytes']} prompt bytes")
+    requests = sum(1 for c in report["calls"] if not (c.get("reused") or c.get("restored") or c.get("manual")))
+    print(f"\n{report['state']}   {requests} new automatic requests, {report['submitted_bytes']} task prompt bytes")
+    if report["state"] == "waiting_for_reply":
+        print("Inspect request.txt in your handoff directory. Repeat the command with --reply FILE.")
+    if any(c.get("manual") and c.get("reply") for c in report["calls"]):
+        print("The manual reply is user-supplied. Authorship and token counts are unverified.")
     if report["skipped"]:
         print("Skipped  " + ", ".join(report["skipped"]))
     if report["missing"]:
@@ -86,17 +92,27 @@ def execute(args, cancelled):
     data = panel.task_input(task, args.file, args.budget_bytes)
     draft = panel.reuse_draft(args.reuse, data, args.agent[0]) if args.reuse else None
     report = panel.plan(data, args.agent, args.if_disputed, args.budget_bytes, draft, args.require)
+    manual = any(name.startswith("manual:") for name in report["agents"])
+    if (args.reply and not args.handoff) or (args.handoff and not manual):
+        raise panel.Halt("Use --handoff with a manual participant and --reply only to continue")
+    if draft and args.agent[0].startswith("manual:"):
+        raise panel.Halt("Use --reply with a manual author")
+    if manual and not args.plan and not args.handoff:
+        raise panel.Halt("Choose --handoff DIR for the manual participant")
     if not args.plan:
+        step = exchange.Exchange(report, args.handoff, args.reply, draft) if manual else None
         output = None
         if args.save:
             fd = os.open(args.save, os.O_EXCL | os.O_CREAT | os.O_WRONLY, 0o600)
             output = os.fdopen(fd, "w")
         try:
             clients = providers.Clients(args.timeout, cancelled)
-            if not draft:
-                clients.prepare(args.agent)
-            panel.work(report, data, clients.send, draft)
-        except (panel.Halt, OSError, UnicodeError) as exc:
+            if not draft and not args.reply and (not step or step.index):
+                clients.prepare(args.agent[:step.index] if step else args.agent)
+            panel.work(report, data, clients.send, draft, step)
+        except exchange.Pending:
+            pass
+        except (panel.Halt, OSError, UnicodeError, ValueError, RecursionError) as exc:
             report.update(state="incomplete", error=str(exc))
         finally:
             if output:
@@ -113,7 +129,8 @@ def execute(args, cancelled):
             if "reply" in call:
                 call["reply"] = {k: for_terminal(v) for k, v in call["reply"].items()}
         display(report)
-    return {"agreement": 0, "plan": 0, "needs_review": 5, "incomplete": 4}[report["state"]]
+    return {"agreement": 0, "plan": 0, "needs_review": 5, "incomplete": 4,
+            "waiting_for_reply": 6}[report["state"]]
 
 
 def main(argv=None):

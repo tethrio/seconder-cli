@@ -11,15 +11,15 @@ from pathlib import Path
 from . import runner
 from .panel import Halt, load, packed, schema
 
-NATIVE = ("codex", "claude")
-STATUS = {"codex": ["login", "status"], "claude": ["auth", "status", "--json"]}
-LOGIN = {"codex": ["login"], "claude": ["auth", "login"]}
+NATIVE = ("codex",)
+STATUS = {"codex": ["login", "status"]}
+LOGIN = {"codex": ["login"]}
 
 
 def environment():
     allowed = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TERM",
                "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY",
-               "XAUTHORITY", "XDG_CONFIG_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR")
+               "XAUTHORITY", "XDG_CONFIG_HOME", "CODEX_HOME")
     env = {k: os.environ[k] for k in allowed if k in os.environ}
     env["PATH"] = os.pathsep.join(p for p in os.get_exec_path() if os.path.isabs(p))
     return env
@@ -75,18 +75,6 @@ def codex_reply(lines):
                                             "cached_input": "cached_input_tokens",
                                             "reasoning": "reasoning_output_tokens"})
     return message, usage
-
-
-def claude_reply(lines):
-    item = load(b"\n".join(lines))
-    if (not isinstance(item, dict) or item.get("type") != "result" or
-            item.get("subtype") != "success" or item.get("is_error") is not False or
-            item.get("num_turns", 1) != 1 or item.get("permission_denials")):
-        raise Halt("Claude returned an incomplete answer or more than one turn")
-    usage = measured(item.get("usage"), {"input": "input_tokens", "output": "output_tokens",
-                                         "cache_read": "cache_read_input_tokens",
-                                         "cache_write": "cache_creation_input_tokens"})
-    return item.get("result"), usage
 
 
 def local_models(data):
@@ -145,12 +133,7 @@ class Clients:
     def check_login(self, name):
         path = program(name)
         result = self.invoke(name, [path, *STATUS[name]], quick=True)
-        if name == "codex":
-            ok = b"logged in using chatgpt" in (b" ".join(result.lines) + result.stderr).lower()
-        else:
-            info = load(b"\n".join(result.lines))
-            ok = (isinstance(info, dict) and info.get("loggedIn") is True and
-                  info.get("authMethod") == "claude.ai" and not info.get("apiKeySource"))
+        ok = b"logged in using chatgpt" in (b" ".join(result.lines) + result.stderr).lower()
         if not ok:
             raise Halt(f"Expected a plan login. Check 'seconder login {name}'.")
         self.paths[name] = path
@@ -210,9 +193,4 @@ class Clients:
                    "-c", 'web_search="disabled"', "-c", 'model_reasoning_effort="low"', *options]
             result = self.invoke(kind, cmd, prompt, spec=schema(first))
             return codex_reply(result.lines)
-        cmd = [self.paths[kind], "-p", "--output-format", "json", "--no-session-persistence",
-               "--tools", "", "--safe-mode", "--disable-slash-commands", "--strict-mcp-config",
-               "--mcp-config", '{"mcpServers":{}}', "--permission-mode", "dontAsk",
-               "--system-prompt", "Return only the requested JSON. Do not use tools.",
-               "--effort", "low", *options]
-        return claude_reply(self.invoke(kind, cmd, prompt).lines)
+        raise Halt("Manual participants require a file handoff")
