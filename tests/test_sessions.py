@@ -37,14 +37,16 @@ class Sessions(unittest.TestCase):
                                       (panel.packed(ANSWER if first else AGREE), {"input": 5, "output": 7})))
 
     def test_wizard_preserves_order(self):
-        self.assertEqual(setup.select(""), ["codex", "claude"])
-        self.assertEqual(setup.select("3, 1 grok"), ["gemini", "codex", "grok"])
-        self.assertEqual(setup.select("5 5"), ["ollama", "ollama"])
-        for value in ("1", "1 1", "2 2", "1 nope", "0 2"):
-            self.assertRaises(panel.Halt, setup.select, value)
+        picked = ["gemini", "codex", "grok"]
+        with patch.object(setup, "choose", side_effect=[picked, "", "default", "", "low", "", "default"]), \
+                patch.object(setup, "signin", return_value={}) as login:
+            self.assertEqual(setup.wizard(), team(*picked))
+        self.assertEqual([call.args[0] for call in login.call_args_list], picked)
+        for invalid in (["codex"], ["codex", "codex"], ["gemini", "gemini"], ["codex", "nope"]):
+            self.assertRaises(panel.Halt, sessions.names, team(*invalid))
 
     def test_codex_defaults_and_effort(self):
-        with patch.object(setup, "ask", side_effect=["", "", "2", "2"]), contextlib.redirect_stdout(io.StringIO()):
+        with patch.object(setup, "choose", side_effect=["", "low", "test", "high"]):
             self.assertEqual(setup.configure("codex", {}, set()), team("codex")[0])
             chosen = setup.configure("codex", {"test": ["low", "high"]}, set())
         self.assertEqual(chosen["model"], "test")

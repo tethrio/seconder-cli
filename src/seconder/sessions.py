@@ -10,8 +10,27 @@ import time
 
 from . import clipboard, exchange, limits, panel, providers
 
-SITES = {"claude": "https://claude.ai/", "gemini": "https://gemini.google.com/",
-         "grok": "https://grok.com/"}
+WEB = {
+    "claude": ("Claude", "https://claude.ai/"),
+    "gemini": ("Gemini", "https://gemini.google.com/"),
+    "grok": ("Grok", "https://grok.com/"),
+    "chatgpt": ("ChatGPT", "https://chatgpt.com/"),
+    "copilot": ("Microsoft Copilot", "https://copilot.microsoft.com/"),
+    "github": ("GitHub Copilot", "https://github.com/copilot"),
+    "perplexity": ("Perplexity", "https://www.perplexity.ai/"),
+    "deepseek": ("DeepSeek", "https://chat.deepseek.com/"),
+    "mistral": ("Mistral Vibe", "https://chat.mistral.ai/"),
+    "qwen": ("Qwen", "https://chat.qwen.ai/"),
+    "kimi": ("Kimi", "https://www.kimi.com/"),
+    "meta": ("Meta AI", "https://www.meta.ai/"),
+    "zai": ("Z.ai", "https://chat.z.ai/"),
+    "poe": ("Poe", "https://poe.com/"),
+    "openrouter": ("OpenRouter", "https://openrouter.ai/chat"),
+    "huggingchat": ("HuggingChat", "https://huggingface.co/chat/"),
+    "you": ("You.com", "https://you.com/"),
+}
+SITES = {key: url for key, (_, url) in WEB.items()}
+MANUAL = (*SITES, "other")
 EFFORTS = ("low", "medium", "high", "xhigh")
 ID = re.compile(r"[a-f0-9]{10}")
 DONE = {"agreement", "needs_review"}
@@ -52,13 +71,13 @@ def names(people):
     for item in people:
         who = item["provider"]
         model, effort = item["model"], item["effort"]
-        if (who not in (*SITES, "codex", "ollama") or not isinstance(model, str)
+        if (who not in (*MANUAL, "codex", "ollama") or not isinstance(model, str)
                 or len(model) > 120 or not model.isprintable()
                 or effort not in (*EFFORTS, "default")):
             raise panel.Halt("Check the selected providers, models and effort")
         if who == "codex" and effort not in EFFORTS:
             raise panel.Halt("Choose a Codex effort level")
-        result.append("manual:" + who if who in SITES else who + (":" + model if model else ""))
+        result.append("manual:" + who if who in MANUAL else who + (":" + model if model else ""))
     panel.agents(result, None, interactive=True)
     online = [person["provider"] for person in people if person["provider"] != "ollama"]
     if len(set(online)) != len(online):
@@ -79,7 +98,7 @@ def read(key):
         if not isinstance(obj["usage"], dict):
             raise ValueError
         for who, data in obj["usage"].items():
-            if who not in (*SITES, "codex"):
+            if who not in (*MANUAL, "codex"):
                 raise ValueError
             limits.status(who, data)
         for turn in obj["turns"]:

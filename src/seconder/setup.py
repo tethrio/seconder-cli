@@ -4,29 +4,27 @@ import re
 import webbrowser
 
 from . import panel, providers, sessions
-from .screen import ask, header, one, paint, text
+from .composer import Draft, compose
+from .picker import Back, choose
+from .screen import header
 
-LABEL = {"codex": "Codex", "claude": "Claude", "gemini": "Gemini", "grok": "Grok", "ollama": "Ollama"}
-
-
-def select(raw):
-    tokens = (raw.strip().lower() or "1 2").replace(",", " ").split()
-    options = list(LABEL)
-    chosen = [options[int(t) - 1] if t in ("1", "2", "3", "4", "5") else t for t in tokens]
-    if len(chosen) not in range(2, 7) or any(t not in LABEL for t in chosen):
-        raise panel.Halt("Choose two to six providers in order, for example 1 2")
-    if any(chosen.count(t) > 1 and t != "ollama" for t in chosen):
-        raise panel.Halt("Only Ollama can appear twice. Choose distinct local models.")
-    return chosen
+LABEL = {"codex": "Codex", **{key: label for key, (label, _) in sessions.WEB.items()},
+         "ollama": "Ollama", "other": "Other provider"}
 
 
-def pick(label, values, default):
-    raw = ask(f"{label} [{default}]") or default
-    if raw in values:
-        return raw
-    if raw.isascii() and raw.isdigit() and len(raw) <= 3 and 1 <= int(raw) <= len(values):
-        return values[int(raw) - 1]
-    raise panel.Halt("Choose one of the listed options")
+def provider_options():
+    keys = ["codex", "claude", "gemini", "grok", "ollama"]
+    keys.extend(k for k in LABEL if k not in keys)
+    modes = {"codex": "ChatGPT plan", "ollama": "Local models"}
+    return {k: f"{LABEL[k]:<19}  {modes.get(k, 'Manual reply')}" for k in keys}
+
+
+def custom(title, description):
+    value = Draft()
+    if compose("seconder  /  " + title + "\n\n" + description, value, "Use a model name only.",
+               "Model name   Enter Continue   Esc Back", images=False) == "back":
+        raise Back
+    return value.value.strip()
 
 
 def catalog(client):
@@ -47,96 +45,105 @@ def catalog(client):
         return {}
 
 
-def signin(name, client):
+def signin(name, client, role="Author", model=""):
+    title = LABEL[name] + ("   ·   " + model if model else "")
+    progress = "Providers    ›    Sign in    ›    Models\n\n" + role + "   ·   "
     if name == "codex":
         try:
             client.check_login("codex")
+            options = {"current": "Use signed-in ChatGPT plan", "login": "Sign in through Codex"}
         except panel.Halt:
-            if ask("Start official Codex sign-in? [y/N]").lower() != "y":
-                raise panel.Halt("Codex needs a ChatGPT login")
+            options = {"login": "Sign in through Codex", "check": "Check my login again"}
+        action = choose(title, progress + "Automatic\n\nUse your own ChatGPT plan.", options,
+                        note="Sign in only in the official Codex client.")
+        if action == "login":
+            header("Codex sign-in")
             if providers.login("codex"):
                 raise panel.Halt("Codex sign-in stopped")
+        if action != "current":
             client.check_login("codex")
-        text("Signed in through the Codex CLI.", "32")
         return catalog(client)
     if name == "ollama":
+        choose(title, progress + "Local\n\nNo account or sign-in needed.",
+               {"local": "Use installed Ollama models"})
         tags = list(providers.local_models(client.ollama()))
         if not tags:
             raise panel.Halt("Install a local model and start Ollama first")
-        text("Local Ollama models found. No sign-in needed.", "32")
         return tags
+    if name == "other":
+        choose(title, progress + "Manual reply\n\nSign in through the provider's own app.",
+               {"client": "Use my signed-in client"}, note="Only a model label is saved. Never enter credentials.")
+        return None
     url = sessions.SITES[name]
-    text(f"Sign in at {url} or in your own {LABEL[name]} client.")
-    text("You transfer the request and reply yourself. Seconder cannot check this login.", "2")
-    answer = ask("O Open website   Enter Already signed in   Q Back").lower()
-    if answer == "o":
-        if not webbrowser.open_new_tab(url):
-            text("Open the address above in your browser.")
-        answer = ask("Press Enter after signing in, or Q to go back").lower()
-    if answer:
-        raise panel.Halt("Setup cancelled")
+    intro = progress + f"Manual reply\n\nSign in with {LABEL[name]} in your browser or use your own client.\n{url}"
+    options = {"browser": f"Open {LABEL[name]} in browser", "client": "Use my signed-in client"}
+    note = "Seconder cannot verify this login. You bring the reply back."
+    if choose(title, intro, options, note=note) == "browser":
+        opened = webbrowser.open_new_tab(url)
+        hint = "Complete sign-in in your browser." if opened else "Open " + url + " in your browser."
+        choose(title, progress + "Manual reply\n\n" + hint, {"done": "I have signed in"}, note=note)
     return None
 
 
+def account_menu(people=None):
+    if not people:
+        key = choose("Sign in", "Choose a provider. No task will be sent.", provider_options())
+        signin(key, providers.Clients(300, []), "Provider")
+        return
+    choices = {str(i): LABEL[p["provider"]] + "    " + (p["model"] or "Default model")
+               for i, p in enumerate(people)}
+    index = int(choose("Sign in", "Choose a model to open its provider's sign-in.", choices))
+    item = people[index]
+    signin(item["provider"], providers.Clients(300, []), "Reviewer" if index else "Author", item["model"])
+
+
 def configure(name, options, used):
-    manual = name in sessions.SITES
+    title = LABEL[name] + "   /   Model"
     if name == "ollama":
         tags = [tag for tag in options if tag not in used]
         if not tags:
             raise panel.Halt("Choose a different installed local model")
-        for i, tag in enumerate(tags, 1):
-            text(f"{i:2}  {one(tag)}")
-        model = pick("Model", tags, tags[0])
+        model = choose(title, "Installed models   ·   Thinking off", {tag: tag for tag in tags})
         used.add(model)
-        text("Local inference uses thinking off.", "2")
         effort = "default"
     else:
-        if manual:
-            text("Choose the model and effort in the official client. These preferences are reminders.")
-            model = ask("Model label [provider default]")
-            levels = ["default", *sessions.EFFORTS]
-        else:
-            text("Bundled Codex models. Availability depends on your account.", "2")
-            choices = ["default", *options]
-            for i, value in enumerate(choices, 1):
-                text(f"{i:2}  {value}")
-            model = ask("Model number or exact ID [1]") or "1"
-            if model.isdigit():
-                if not model.isascii() or len(model) > 3 or not 1 <= int(model) <= len(choices):
-                    raise panel.Halt("Choose a listed number or enter a model ID")
-                model = choices[int(model) - 1]
-            if model == "default":
-                model = ""
-            levels = options.get(model, list(sessions.EFFORTS))
-        text("    ".join(f"{i} {value}" for i, value in enumerate(levels, 1)), "36")
-        effort = pick("Effort", levels, levels[0])
+        manual = name in sessions.MANUAL
+        description = ("Select these settings in your client. Seconder stores reminders only." if manual
+                       else "Bundled Codex models. Availability depends on your account.")
+        choices = {"": "Provider default"}
+        if not manual:
+            choices.update({slug: slug for slug in options})
+        choices["*"] = "Enter a model label" if manual else "Enter an exact model ID"
+        model = "*" if name == "other" else choose(title, description, choices)
+        if model == "*":
+            model = custom(title, "Name your provider and model." if name == "other" else description)
+        levels = ["default", *sessions.EFFORTS] if manual else options.get(model, sessions.EFFORTS)
+        effort = choose(LABEL[name] + "   /   Effort", (model or "Provider default") + "\n" + description,
+                        {level: level.capitalize() for level in levels})
     return {"provider": name, "model": model, "effort": effort}
 
 
 def wizard():
-    header("New session", "1 / 3    Providers     ·     Sign in     ·     Models")
-    for i, (name, label) in enumerate(LABEL.items(), 1):
-        kind = ("Manual reply" if name in sessions.SITES else
-                "ChatGPT plan   ·   automatic" if name == "codex" else "Local models   ·   automatic")
-        print("  " + paint(str(i), "1;36") + "   " + paint(f"{label:<10}", "1") + kind)
-    print()
-    text("First choice writes the answer. The rest review it independently.")
-    text("Choose in order, e.g. 1 3 4. For two local models choose 5 5.", "2")
-    text("Sign in only in provider apps. Never enter passwords or keys here.", "33")
-    raw = ask("Providers [1 2]   Q Back")
-    if raw.lower() in ("q", "/quit"):
-        return None
-    chosen = select(raw)
-    header("Sign in", "2 / 3    Each provider keeps its own login")
-    available = []
-    for i, name in enumerate(chosen, 1):
-        print("\n " + paint(f"{i} / {len(chosen)}   {LABEL[name]}", "1;36"))
-        available.append(signin(name, providers.Clients(300, [])))
-    header("Models and effort", "3 / 3    Press Enter to use each default")
-    people, used = [], set()
-    for i, (name, options) in enumerate(zip(chosen, available)):
-        role = "Reviewer" if i else "Author"
-        print("\n " + paint(f"{role}   /   {LABEL[name]}", "1;36"))
-        people.append(configure(name, options, used))
-    sessions.names(people)
-    return people
+    options = provider_options()
+    initial = ["codex", "claude"]
+    while True:
+        try:
+            chosen = choose("New session", "Providers    ›    Sign in    ›    Models\n\n"
+                            "Select an author and at least one reviewer.", options, initial=initial,
+                            extra_local=True, note="Sign in only in the provider's own app.")
+        except Back:
+            return None
+        initial = list(chosen)
+        if chosen.count("ollama") == 2:
+            initial[len(chosen) - 1 - chosen[::-1].index("ollama")] = "local2"
+        available = {}
+        try:
+            for i, name in enumerate(chosen):
+                if name not in available:
+                    available[name] = signin(name, providers.Clients(300, []), "Reviewer" if i else "Author")
+            used = set()
+            people = [configure(name, available[name], used) for name in chosen]
+            sessions.names(people)
+            return people
+        except Back:
+            continue

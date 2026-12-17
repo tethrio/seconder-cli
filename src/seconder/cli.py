@@ -23,6 +23,7 @@ def parser():
     which.add_argument("--last", action="store_true", help="use the most recently updated session")
     resume.add_argument("--show", action="store_true", help="print the transcript and exit")
     actions.add_parser("status", help="check Codex sign-in without showing account details")
+    actions.add_parser("signin", help="choose a provider and open its sign-in options")
     actions.add_parser("usage", help="check Codex plan windows without sending a task")
     login = actions.add_parser("login", help="open the provider's own sign-in")
     login.add_argument("provider", choices=providers.NATIVE)
@@ -168,7 +169,7 @@ def main(argv=None):
     try:
         if args.latest and args.action:
             raise panel.Halt("Use seconder --continue alone")
-        if args.action in (None, "sessions", "resume", "usage"):
+        if args.action in (None, "sessions", "resume", "usage", "signin"):
             from . import terminal
             return terminal.open_app(args)
         if args.action != "login":

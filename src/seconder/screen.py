@@ -31,8 +31,31 @@ def rich():
     return sys.stdout.isatty() and os.environ.get("TERM", "") not in ("", "dumb")
 
 
+COLORS = {
+    "0": "38;2;243;239;251", "2": "38;2;180;174;199",
+    "36": "38;2;195;170;255", "32": "38;2;207;245;126",
+    "33": "38;2;255;145;135", "31": "38;2;255;145;135",
+    "1;30;46": "1;48;2;57;49;77;38;2;243;239;251",
+    "rule": "38;2;104;96;120",
+}
+
+
+def truecolor():
+    return os.getenv("COLORTERM") in ("truecolor", "24bit")
+
+
 def paint(value, code="36"):
-    return f"\033[{code}m{value}\033[0m" if rich() and "NO_COLOR" not in os.environ else value
+    if not rich() or "NO_COLOR" in os.environ:
+        return value
+    if truecolor():
+        if code.startswith("1;") and code[2:] in COLORS:
+            code = "1;" + COLORS[code[2:]]
+        code = COLORS.get(code, code)
+    elif code == "rule":
+        code = "2"
+    elif code in ("36", "1;36", "1;30;46"):
+        code = {"36": "35", "1;36": "1;35", "1;30;46": "1;37;45"}[code]
+    return f"\033[{code}m{value}\033[0m"
 
 
 def clear():
@@ -82,83 +105,6 @@ def key():
                 b"\x02": "pgup", b"\x06": "pgdn"}.get(data, data.decode("ascii", "ignore").lower())
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
-
-
-def editor():
-    if not rich() or not sys.stdin.isatty():
-        return ask("Question"), []
-    text("Ctrl+V paste image   Ctrl+U clear   Ctrl+R remove image   Esc back", "2")
-    fd = sys.stdin.fileno()
-    previous = termios.tcgetattr(fd)
-    value, images, pos, notice = "", [], 0, ""
-    print("\033[?2004h\n", end="", flush=True)
-    try:
-        tty.setcbreak(fd, termios.TCSANOW)
-        while True:
-            span = max(8, width() - 6)
-            start = max(0, pos - span + 1)
-            line = value.replace("\n", "↵")[start:start + span]
-            status = f"{len(images)} images   {len(value)} chars   {notice}"
-            print("\r\033[2K " + paint(status[:width()], "2") + "\n\r\033[2K " + paint("› ", "1;36")
-                  + line + f"\r\033[{4 + pos - start}G", end="", flush=True)
-            ch = os.read(fd, 1)
-            notice = ""
-            if ch in (b"\r", b"\n"):
-                break
-            if ch in (b"", b"\x04"):
-                raise EOFError
-            if ch == b"\x16":
-                try:
-                    if len(images) == 4:
-                        raise panel.Halt("Four images attached")
-                    blob = clipboard.image()
-                    if blob in images:
-                        raise panel.Halt("Already attached")
-                    images.append(blob)
-                    notice = f"Attached {len(blob):,} bytes"
-                except (panel.Halt, OSError) as exc:
-                    notice = one(exc)
-            elif ch == b"\x12" and images:
-                images.pop()
-            elif ch == b"\x15":
-                value, pos = "", 0
-            elif ch in (b"\x08", b"\x7f") and pos:
-                value, pos = value[:pos-1] + value[pos:], pos-1
-            elif ch == b"\x01":
-                pos = 0
-            elif ch == b"\x05":
-                pos = len(value)
-            elif ch == b"\x1b":
-                if not select.select([fd], [], [], 0.08)[0]:
-                    return "", []
-                seq = os.read(fd, 2)
-                if seq == b"[D":
-                    pos = max(0, pos - 1)
-                elif seq == b"[C":
-                    pos = min(len(value), pos + 1)
-                elif seq == b"[2" and select.select([fd], [], [], 0.1)[0] and os.read(fd, 3) == b"00~":
-                    buf = bytearray()
-                    while not buf.endswith(b"\x1b[201~"):
-                        part = os.read(fd, 1)
-                        if not part or len(buf) > 48006:
-                            raise panel.Halt("Incomplete paste or text too long")
-                        buf.extend(part)
-                    pasted = clean(buf[:-6].decode("utf-8", "replace").replace("\r", "\n"))
-                    value, pos = value[:pos] + pasted + value[pos:], pos + len(pasted)
-            elif ch >= b" " and ch != b"\x7f":
-                length = 1 if ch[0] < 128 else 2 if ch[0] < 224 else 3 if ch[0] < 240 else 4
-                while len(ch) < length and select.select([fd], [], [], 0.1)[0]:
-                    more = os.read(fd, length - len(ch))
-                    if not more:
-                        break
-                    ch += more
-                char = clean(ch.decode("utf-8", "replace"))
-                value, pos = value[:pos] + char + value[pos:], pos + len(char)
-            print("\033[1A", end="")
-    finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, previous)
-        print("\033[?2004l")
-    return value.strip(), images
 
 
 def selection(lines, start, stop, soft=()):

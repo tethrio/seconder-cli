@@ -34,15 +34,21 @@ seconder
 
 ## Start in the terminal
 
-On the first run, choose providers in the order you want them to work. Press Enter for Codex and Claude, type `1 2 3` to add Gemini, or choose `5 5` for two different installed Ollama models. When you have saved sessions, press `N` to start another.
+Use the arrow keys to highlight a provider. Click a row or press Space to select it. The first selection writes the answer. The other selections review it. Press `A` to make the highlighted provider the author. Backspace clears the list.
+
+Press Enter to accept the default pair of Codex and Claude or to continue with your own selection. For a local pair, clear the list and select Ollama. A second Ollama row appears so you can choose a different model. Press `N` in the session list to start another session.
+
+Run `seconder signin` to open the provider picker without starting a task. You can also press `S` in the session list. Models from the same provider share its login. During setup, choose the model and effort from the menus that follow. Sign in only through the official client or website.
 
 | Provider | Sign-in and model selection | How the answer gets back |
 |---|---|---|
 | Codex | Use the official CLI and your ChatGPT account. The default uses the client's model and low effort. The bundled list can include models outside your plan. | Automatic |
-| Claude, Gemini, Grok | Open the provider's website or your own client. Select the model and effort there. The labels in Seconder are reminders. | Copy the request with `C`. Paste it into the provider, attach any listed images and get the JSON reply. Press `R`, read the request, press `Q` and enter a reply file path or one line of JSON. |
+| Browser providers | Open the provider's website or use your signed-in client. Select the model and effort there. The labels in Seconder are reminders. | Copy the request with `C`. Paste it into the provider, attach any listed images and get the JSON reply. Press `R` and paste JSON or enter a reply file path in the bottom box. |
 | Ollama | Pick an installed model by tag. Thinking is off. | Automatic, on your computer |
 
-Type a question and review who will receive it. Confirm with `Y` to save the session and begin. Each manual participant gets a separate request ID. Seconder checks the reply against that ID. It cannot verify the user's account or model choice in another app.
+Browser options include ChatGPT, Claude, Gemini, Grok, Microsoft Copilot, GitHub Copilot, Perplexity, DeepSeek, Mistral Vibe, Qwen, Kimi, Meta AI, Z.ai, Poe, OpenRouter, HuggingChat and `You.com`. For an unlisted service, select Other provider and use your own client. No passwords or API keys belong in the model label.
+
+Type in the box at the bottom. Press Enter to review who will receive the question. Type `Y` and press Enter to save the session and begin. Esc returns to your draft. Each manual participant gets a separate request ID. Seconder checks the reply against that ID. It cannot verify the user's account or model choice in another app.
 
 ### Come back to a session
 
@@ -54,24 +60,28 @@ seconder resume --last
 seconder resume --last --show
 ```
 
-You can also use `seconder -c` or `seconder resume ID`. Opening a saved session makes no provider requests. Press `R` to continue interrupted work. Seconder keeps completed replies. `F` starts a follow-up and lets you include the previous question and all its replies. Attach images again if needed.
+You can also use `seconder -c` or `seconder resume ID`. Opening a saved session makes no provider requests. Press `R` to continue interrupted work. Seconder keeps completed replies.
+
+After a review, type your follow-up directly below the conversation. Shift+Tab toggles whether to include the last question and its replies. Attach images again if needed. Press Esc to open the actions below. When a session is waiting for a reply or retry, the action keys are already active.
 
 | Where | Keys | Action |
 |---|---|---|
 | Sessions | ↑ ↓, Enter, / | Select, open or search by title or ID |
-| Session | Ctrl+O, E, B | View the transcript, rename or go back |
-| Session | U | View usage and update manual readings |
-| Sessions or session | D | Inspect staged and unstaged changes in the current Git project. The viewer keeps the diff local. |
+| Conversation | Ctrl+O, PgUp, PgDn | Open the transcript or scroll above the input box |
+| Actions | S, U | Open sign-in for a selected model or view usage |
+| Actions | E, B, Q | Rename the session, return to the list or quit |
+| Sessions or actions | D | Inspect staged and unstaged changes in the current Git project. The viewer keeps the diff local. |
 | Transcript or diff | PgUp, PgDn, g, G | Scroll a page or jump to the start or end |
 | Transcript or diff | /, N, Q | Find text, jump to the next match or return |
-| Transcript or diff | Drag with the mouse | Copy selected text. The footer shows the character count. |
+| Conversation, transcript or diff | Drag with the mouse | Copy selected text. The footer shows the character count. |
+| Question | Ctrl+J, Ctrl+U | Insert a line break or clear the text |
 | Question | Ctrl+V, Ctrl+R | Paste a PNG or JPEG from the clipboard or remove the last attachment |
 
 Use a terminal with mouse reporting and install `wl-clipboard` on Wayland or `xclip` on X11. Shortcuts depend on what your terminal passes through. You can attach up to four images, 5 MiB each. Choose models that support images. The prompt byte budget excludes image data. Check screenshots for private information before sending.
 
 ### Usage and privacy
 
-`seconder usage` checks the Codex plan through its official client. In a session, `U` refreshes Codex and lets you record a provider's percentage used and optional local reset time. Manual readings apply to that session. Unknown means the app has no current reading. It warns at 80% and pauses at 100%. Check the provider before continuing. The app never switches accounts or buys credits.
+`seconder usage` checks the Codex plan through its official client. In the actions menu, `U` refreshes Codex and lets you record a provider's percentage used and optional local reset time. Manual readings apply to that session. Unknown means the app has no current reading. It warns at 80% and pauses at 100%. Check the provider before continuing. The app never switches accounts automatically or buys credits.
 
 Interactive sessions save transcripts and attachments in `$XDG_STATE_HOME/seconder/sessions`, normally `~/.local/state/seconder/sessions`. The files are private to your OS account and unencrypted. Close the app before deleting a session directory by ID. One-off `ask` commands stay outside the session list. Use `--save` for a separate report.
 
