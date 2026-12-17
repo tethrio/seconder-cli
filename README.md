@@ -1,27 +1,12 @@
 # Seconder
 
-Give one task to two or more AI agents. The first writes an answer. Each reviewer sees that answer and the same evidence, then gives a verdict and a concrete check. You see where they disagree.
+Seconder is a Linux terminal app for getting a second opinion on one task. One agent writes an answer. Each reviewer sees the same draft and gives a verdict with a check you can run. Reviewers do not see one another's feedback.
 
-This Linux terminal app is an early release. It can call Codex and installed Ollama models. For other providers, you bring the replies back by hand. Seconder shows suggestions and local Git changes. It cannot edit your project or run model suggestions.
+**The default pair is Codex and Claude.** Codex answers automatically. You take the review request to Claude and bring the reply back. For a fully automatic review, choose Codex and a local Ollama model, or two different local Ollama models.
 
-```mermaid
-flowchart LR
-    S[New session] --> P[Select providers in order]
-    P --> L[Sign in and choose models]
-    L --> Q[Confirm question and images]
-    Q --> A[First answer]
-    A --> B[Reviewer 1]
-    A --> C[Reviewer 2]
-    B --> D{All agree?}
-    C --> D
-    D -->|Yes| E[Verify the proposed checks]
-    D -->|No or unsure| F[Inspect each objection]
-    F --> G[Optional extra reviewer]
-```
+## Install and start
 
-## Install
-
-Use Linux and Python 3.11 or later. Install the provider clients you want to use.
+This guide covers [0.1.0a5](https://github.com/tethrio/seconder-cli/tree/732e221e817e89955adcd6a4f7a8faf84369eb5e). Use Linux with Git and Python 3.11 or later. You'll need the Python `venv` module and pip.
 
 ```sh
 git clone https://github.com/tethrio/seconder-cli.git
@@ -29,76 +14,123 @@ cd seconder-cli
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install .
+seconder --version
 seconder
 ```
 
-## Start in the terminal
+The first launch opens `New session`. Press `Esc` at the provider list to return to the shell. Once you've saved a session, `seconder` opens `Sessions`. Press `N` to start another one.
 
-Use the arrow keys to highlight a provider. Click a row or press Space to select it. The first selection writes the answer. The other selections review it. Press `A` to make the highlighted provider the author. Backspace clears the list.
+In a new shell, run `. .venv/bin/activate` from the checkout again. You can then change to the Git project whose diff you want to inspect.
 
-Press Enter to accept the default pair of Codex and Claude or to continue with your own selection. For a local pair, clear the list and select Ollama. A second Ollama row appears so you can choose a different model. Press `N` in the session list to start another session.
-
-Run `seconder signin` to open the provider picker without starting a task. You can also press `S` in the session list. Models from the same provider share its login. During setup, choose the model and effort from the menus that follow. Sign in only through the official client or website.
-
-| Provider | Sign-in and model selection | How the answer gets back |
-|---|---|---|
-| Codex | Use the official CLI and your ChatGPT account. The default uses the client's model and low effort. The bundled list can include models outside your plan. | Automatic |
-| Browser providers | Open the provider's website or use your signed-in client. Select the model and effort there. The labels in Seconder are reminders. | Copy the request with `C`. Paste it into the provider, attach any listed images and get the JSON reply. Press `R` and paste JSON or enter a reply file path in the bottom box. |
-| Ollama | Pick an installed model by tag. Thinking is off. | Automatic, on your computer |
-
-Browser options include ChatGPT, Claude, Gemini, Grok, Microsoft Copilot, GitHub Copilot, Perplexity, DeepSeek, Mistral Vibe, Qwen, Kimi, Meta AI, Z.ai, Poe, OpenRouter, HuggingChat and `You.com`. For an unlisted service, select Other provider and use your own client. No passwords or API keys belong in the model label.
-
-Type in the box at the bottom. Press Enter to review who will receive the question. Type `Y` and press Enter to save the session and begin. Esc returns to your draft. Each manual participant gets a separate request ID. Seconder checks the reply against that ID. It cannot verify the user's account or model choice in another app.
-
-### Come back to a session
-
-```sh
-seconder sessions
-seconder sessions --search timer
-seconder resume
-seconder resume --last
-seconder resume --last --show
-```
-
-You can also use `seconder -c` or `seconder resume ID`. Opening a saved session makes no provider requests. Press `R` to continue interrupted work. Seconder keeps completed replies.
-
-After a review, type your follow-up directly below the conversation. Shift+Tab toggles whether to include the last question and its replies. Attach images again if needed. Press Esc to open the actions below. When a session is waiting for a reply or retry, the action keys are already active.
-
-| Where | Keys | Action |
-|---|---|---|
-| Sessions | ↑ ↓, Enter, / | Select, open or search by title or ID |
-| Conversation | Ctrl+O, PgUp, PgDn | Open the transcript or scroll above the input box |
-| Actions | S, U | Open sign-in for a selected model or view usage |
-| Actions | E, B, Q | Rename the session, return to the list or quit |
-| Sessions or actions | D | Inspect staged and unstaged changes in the current Git project. The viewer keeps the diff local. |
-| Transcript or diff | PgUp, PgDn, g, G | Scroll a page or jump to the start or end |
-| Transcript or diff | /, N, Q | Find text, jump to the next match or return |
-| Conversation, transcript or diff | Drag with the mouse | Copy selected text. The footer shows the character count. |
-| Question | Ctrl+J, Ctrl+U | Insert a line break or clear the text |
-| Question | Ctrl+V, Ctrl+R | Paste a PNG or JPEG from the clipboard or remove the last attachment |
-
-Use a terminal with mouse reporting and install `wl-clipboard` on Wayland or `xclip` on X11. Shortcuts depend on what your terminal passes through. You can attach up to four images, 5 MiB each. Choose models that support images. The prompt byte budget excludes image data. Check screenshots for private information before sending.
-
-### Usage and privacy
-
-`seconder usage` checks the Codex plan through its official client. In the actions menu, `U` refreshes Codex and lets you record a provider's percentage used and optional local reset time. Manual readings apply to that session. Unknown means the app has no current reading. It warns at 80% and pauses at 100%. Check the provider before continuing. The app never switches accounts automatically or buys credits.
-
-Interactive sessions save transcripts and attachments in `$XDG_STATE_HOME/seconder/sessions`, normally `~/.local/state/seconder/sessions`. The files are private to your OS account and unencrypted. Close the app before deleting a session directory by ID. One-off `ask` commands stay outside the session list. Use `--save` for a separate report.
-
-## Try a question
-
-Run this preview before signing in. It makes no provider requests.
+To try the CLI without signing in or sending anything, run this preview. It prints the agents and the minimum prompt size.
 
 ```sh
 question="A Modbus function accepts counts 1 through 125 inclusive. Which four boundary inputs should its unit test cover, and what should happen for each?"
 seconder ask "$question" --agent codex --agent manual:claude --plan
 ```
 
-The function should reject 0 and 126, and accept 1 and 125. In one test, two small models agreed on an answer that included 124 and missed 126. Add `--require 126` to catch that omission before calling a reviewer. A matching number alone cannot prove the answer is correct.
+## Choose how to get replies
+
+Run `seconder signin` to open the provider picker without starting a task. You can also press `S` in `Sessions`. Sign in through the provider's own client or website. Never put passwords or API keys in a model label.
+
+| Selection | How it works | What you need |
+|---|---|---|
+| Codex | Automatic through the [Codex CLI](https://developers.openai.com/codex/cli/). The default uses the client's model and low effort. | Install the CLI and sign in with a ChatGPT plan. The bundled model list can include models outside your plan. |
+| Ollama | Automatic on this computer. Seconder turns thinking off. | Run [Ollama](https://ollama.com/) on `127.0.0.1:11434` with local GGUF models installed. Choose distinct models by tag. No sign-in is needed. |
+| Browser providers such as Claude or Gemini | Manual. Seconder can open the site. You send the request and import the JSON reply. | Sign in and select the actual model and effort in the provider's app. Seconder saves your labels as reminders and cannot verify that login. |
+| Other provider | Manual. Use your own client. | Enter a provider and model label, then follow the same [reply steps](#bring-back-a-manual-reply). |
+
+The **ChatGPT** website entry uses manual replies. Choose **Codex** for automatic requests through your ChatGPT plan.
+
+<details>
+<summary>All 17 browser options</summary>
+
+ChatGPT, Claude, Gemini, Grok, Microsoft Copilot, GitHub Copilot, Perplexity, DeepSeek, Mistral Vibe, Qwen, Kimi, Meta AI, Z.ai, Poe, OpenRouter, HuggingChat and `You.com`.
+
+</details>
+
+## Run your first review
+
+```mermaid
+flowchart TD
+    A[Select author and reviewers] --> B[Sign in and choose models]
+    B --> C[Review the question and recipients]
+    C --> D{Next agent}
+    D -->|Codex or local Ollama| E[Seconder requests the reply]
+    D -->|Manual| F[Copy the request and import the JSON reply]
+    E --> G{More agents?}
+    F --> G
+    G -->|Yes| D
+    G -->|No| H[Read the verdicts and run the suggested checks]
+```
+
+1. Run `seconder`. If you see saved sessions, press `N`. The provider list starts with Codex as author and Claude as reviewer.
+2. Keep that pair or press `Backspace` to clear the list. Choose two to six agents. Move with `↑` and `↓`. Press `Space` or click a row to toggle it. The first selection writes the answer. Press `A` to make the current row the author. Press `Enter` to continue.
+3. Follow each provider's setup screen. For a browser provider, open the website or choose `Use my signed-in client`. Choose a model for each participant and an effort level where available.
+4. Type a question in the box at the bottom. Press `Enter` to check the recipients and attachments. Press `Esc` to edit, or type `Y` and press `Enter` to save and begin. Automatic calls can use your plan allowance.
+5. Follow the steps below whenever Seconder pauses for a manual reply. Read each objection and test the proposed answer. For the example above, the function should reject 0 and 126 and accept 1 and 125.
+
+You can select each online provider once per session. For an all-local review, clear the default pair and select Ollama. Select the second Ollama row that appears, then choose two different installed models during setup.
+
+### Bring back a manual reply
+
+When the conversation says `Waiting for` a provider, the action keys are already active.
+
+1. Press `C` to copy the request. If the clipboard is unavailable, open the request file shown in the conversation.
+2. Check what you're sharing. Paste the entire request into the selected app and attach any listed images separately. Ask for the requested JSON with the exact `request_id`.
+3. Return to Seconder and press `R`. Use your terminal's text paste shortcut to paste the JSON without Markdown fences, or enter a path to the reply file. Press `Enter`, then `Y` and `Enter` to continue.
+4. Repeat for each manual participant. Each request has its own ID. If a reply doesn't match, check that it belongs to the current request. A matching ID cannot prove who wrote the reply.
+
+### Continue a session
+
+| Command | What opens |
+|---|---|
+| `seconder sessions` | A list of saved sessions and IDs, printed in the terminal |
+| `seconder sessions --search timer` | Sessions with `timer` in the title. You can also search by ID. |
+| `seconder resume` | The interactive session picker |
+| `seconder -c` or `seconder resume --last` | The most recently updated session |
+| `seconder resume ID` | The session with that ID or unique prefix |
+| `seconder resume --last --show` | The latest transcript, printed without opening the interface |
+
+Opening a session makes no model requests. If a run stopped, press `R` to retry and confirm when prompted. Seconder keeps completed replies. After a review, type a follow-up in the bottom box. By default it includes the previous question and replies. Press `Shift+Tab` to send the new question alone. Reattach any images you need.
+
+### Terminal controls
+
+While typing a follow-up, press `Esc` to open `Actions`. Press `F` to return to the draft. If Seconder is waiting for a reply or retry, use the action keys directly.
+
+| Where | Keys | Action |
+|---|---|---|
+| Sessions | `↑` `↓`, `Enter`, `/` | Move, open a session or search by title or ID |
+| Sessions or conversation | `Ctrl+O` | Open the full transcript |
+| Conversation | `PgUp`, `PgDn` | Scroll above the input box without losing the draft |
+| Question | `Ctrl+J`, `Ctrl+U` | Insert a line break or clear the text |
+| Question | `Ctrl+V`, `Ctrl+R` | Paste a PNG or JPEG image or remove the last attachment |
+| Actions | `S`, `U` | Open sign-in for a participant or view plan usage |
+| Actions | `E`, `B`, `Q` | Rename, return to Sessions or quit |
+| Sessions or Actions | `D` | Inspect the current project's staged and unstaged Git changes |
+| Transcript or diff | `PgUp`, `PgDn`, `g`, `G` | Scroll a page or jump to the start or end |
+| Transcript or diff | `/`, `N`, `Q` | Search, find the next match or return |
+| Conversation, transcript or diff | Drag over text | Copy the selection. The footer shows the character count. |
+
+The diff viewer keeps changes local. Seconder cannot apply edits or run suggested checks.
+
+For clipboard access, install `wl-clipboard` on Wayland or `xclip` on X11. Mouse selection and shortcuts depend on terminal support. You can attach up to four images of 5 MiB each. Choose models that support images. The prompt byte budget excludes image data. Check screenshots for private information before sending.
+
+### Usage and privacy
+
+`seconder usage` checks the Codex plan through its official client. In `Actions`, `U` refreshes Codex usage when available. Browser quotas stay unknown unless you enter a percentage and optional local reset time for that session. The app warns at 80% and pauses when a pending participant reaches 100%. Check the provider before retrying. Seconder never switches accounts automatically or buys credits.
+
+Interactive sessions save transcripts and attachments in `$XDG_STATE_HOME/seconder/sessions`, normally `~/.local/state/seconder/sessions`. The files are private to your OS account and unencrypted. Close the app before deleting a session directory by ID.
+
+## One-off commands
+
+The examples below use the `question` variable from the [preview](#install-and-start). Run them in the same shell. Unlike an interactive session, `seconder ask` accepts at most one manual participant. It keeps no entry in the session list. Use `--save` for a separate report.
+
+For the boundary example, add `--require 126` to stop before review if the draft omits 126. A matching number alone cannot prove the answer is correct.
 
 ### Ask Codex and get a manual second opinion
 
-Use the official [Codex CLI](https://developers.openai.com/codex/cli/) with your own ChatGPT account. Skip the login command if you already signed in. This example sends the task to Codex and pauses with exit code 6.
+Skip the login command if you already signed in through Codex. `seconder status` checks only Codex. The last command sends the task to Codex and pauses for your manual review with exit code 6.
 
 ```sh
 seconder login codex
@@ -117,7 +149,7 @@ This restores the first answer without calling Codex again. Keep the same task a
 
 You can put the manual participant first. In that case, resuming sends the imported answer to the automatic reviewers you selected. Review their billing and data policies before sharing a reply.
 
-**Upgrading from 0.1.0a1**. Replace `--agent claude` with `--agent manual:claude --handoff DIR`. Seconder no longer starts Claude Code or checks Claude sign-in. The label after `manual:` is for your records. It never selects a program.
+If you used 0.1.0a1, replace `--agent claude` with `--agent manual:claude --handoff DIR`. Seconder does not start Claude Code or check Claude sign-in. The label after `manual:` is for your records.
 
 ### Use local models
 
@@ -152,13 +184,13 @@ If the first two replies passed validation, only the third agent gets a request.
 
 Use your own reports from version 0.1.0a3 or later. Keep the question, files, agent order, required terms and prompt mode the same. You can append reviewers. A checksum catches accidental changes. Anyone who can edit the report can also replace the checksum.
 
-Use `--resume` with a fixed list of automatic agents. For a manual handoff, use `--reply`. To ask for fresh reviews of a saved draft, use `--reuse`.
+Use `--resume` with automatic agents and no `--if-disputed` option. For a manual handoff, use `--reply`. To ask for fresh reviews of a saved draft, use `--reuse`.
 
 ### Send less text
 
 Try `--compact` with automatic agents. It shortens the instructions and lists identical file contents once when that saves space. Each copy keeps its filename and points to the original in `same_content_as`. The input size limit still applies to the files you select.
 
-Shorter prompts can change the answers. In a small arithmetic test, a local reviewer accepted all four deliberately wrong answers with both standard and compact prompts. Keep independent checks for results that matter.
+Shorter prompts can change the answers. Run the proposed checks even if every reviewer agrees.
 
 ## Control the work
 
@@ -166,12 +198,12 @@ Shorter prompts can change the answers. In a small arithmetic test, a local revi
 - Add `--if-disputed ollama:qwen2.5-coder:3b` to a two-agent run to request a third opinion only after a reviewer disagrees or is unsure. An extra vote never erases an objection.
 - Use `--task-file` instead of a positional question to keep it out of shell history. Each `--file` adds a whole text file to every request. Include only material each provider may receive.
 - Repeat `--require TERM` for known requirements such as a function name. Seconder checks each whole term locally, with exact capitalization. Missing terms stop the run before review. Terms appear in saved reports.
-- Set `--budget-bytes` to cap the combined task prompts, including the draft sent to reviewers. The default is 48,000 bytes. Each Ollama prompt has a 6,000-byte limit. Seconder checks that all required reviews fit before sending the first one. Use `--timeout` to set the time limit in seconds.
+- Set `--budget-bytes` to cap the combined task prompts, including the draft sent to reviewers. The default is 48,000 bytes. Each Ollama prompt has a 6,000-byte limit. The preview shows a minimum because the length of a new draft is unknown. Seconder checks the required reviews again once it has the draft. Use `--timeout` to set the time limit in seconds.
 - Use `--json` for standard output or `--save FILE` for a new private report. Reports include model replies, which may repeat your input. Existing files stay untouched.
 
-Prompt bytes exclude provider instructions and schemas. The CLI prints each provider's token counts when available. Cache accounting differs between providers. Reuse and conditional reviews can avoid entire requests. Manual usage is unknown. Restored calls show historical counts. Seconder can use more tokens than calling the same clients directly.
+The prompt budget counts the request text Seconder prepares, including its instructions. It excludes the separate output schema and provider overhead. The CLI prints token counts when available. Manual usage is unknown. Reuse and conditional reviews can avoid entire requests. Seconder can use more tokens than calling the same clients directly.
 
-## Read the result
+## Read the result of `seconder ask`
 
 | Outcome | Exit | Meaning |
 |---|---:|---|
@@ -184,6 +216,8 @@ Prompt bytes exclude provider instructions and schemas. The CLI prints each prov
 Seconder launches trusted clients in temporary directories. It requests read-only Codex execution with the shell tool and web search disabled. Client software and managed settings can affect behavior. These settings do not provide operating system isolation. Use trusted inputs. Provider retention policies apply.
 
 ## Develop
+
+From the checkout with the virtual environment active, run the offline suite.
 
 ```sh
 python -m unittest discover -s tests -v
